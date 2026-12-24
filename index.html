@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Tippy Tower</title>
-<meta name="claude:search" content="Tippy Tower is a one-thumb physics stacking game for phones. A crane slides a wobbly block with a cute face across the top of the screen and you tap to drop it, building a tower as high as you can while wind gusts try to knock it over. Perfect drops glue blocks together and build combos, and a daily challenge gives everyone the same pieces. A casual tower-stacking, block-dropping arcade game with candy colours.">
+<meta name="claude:search" content="Tippy Tower is a one-thumb physics stacking game for phones with two modes. In Tower, a crane slides a wobbly block with a cute face across the top of the screen and you tap to drop it, building a tower as high as you can while wind gusts try to knock it over; perfect drops glue blocks together and build combos, and a daily challenge gives everyone the same pieces. In Balance, books, cakes, mugs, fish, jelly, cats, anvils and melons drop onto a tray on a cartoon head that you steer to keep the stack up. Both modes can be played by tilting the phone, and Balance can follow your real head with the front camera. A casual stacking and balancing arcade game with candy colours.">
 <meta name="theme-color" content="#5fc2ff">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -82,12 +82,50 @@ h1 span{display:inline-block;animation:wob 2.4s ease-in-out infinite;animation-d
 @keyframes blink{50%{opacity:.35}}
 #nextBox{grid-column:3;display:flex;flex-direction:column;align-items:center;gap:2px;margin-top:10px;background:rgba(255,255,255,.85);border:3px solid var(--ink);border-radius:14px;padding:4px 2px 2px;pointer-events:none}
 #nextBox span{font-size:12px;font-weight:700;line-height:1}
+#swapTag{font-size:10px!important;opacity:.7;margin-bottom:2px}
 #nextCv{width:44px;height:40px;display:block}
 .side{display:flex;flex-direction:column;align-items:center}
 #hint{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 34vh);transform:translateX(-50%);font-size:22px;font-weight:700;background:#fff;border:3px solid var(--ink);border-radius:999px;padding:8px 22px;box-shadow:0 5px 0 var(--ink);pointer-events:none;white-space:nowrap;animation:bob 1s ease-in-out infinite}
 @keyframes bob{50%{transform:translateX(-50%) translateY(-8px)}}
-#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 172px);transform:translateX(-50%) translateY(-10px);width:max-content;max-width:min(92vw,360px);text-align:center;font-size:17px;font-weight:600;background:var(--card);border:3px solid var(--ink);border-radius:16px;padding:8px 16px;box-shadow:0 4px 0 var(--ink);pointer-events:none;opacity:0;transition:opacity .25s,transform .25s}
+#toast{position:fixed;z-index:20;left:50%;top:calc(env(safe-area-inset-top) + 172px);transform:translateX(-50%) translateY(-10px);width:max-content;max-width:min(92vw,360px);text-align:center;font-size:17px;font-weight:600;background:var(--card);border:3px solid var(--ink);border-radius:16px;padding:8px 16px;box-shadow:0 4px 0 var(--ink);pointer-events:none;opacity:0;transition:opacity .25s,transform .25s}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.btn.blue{background:#4cb8ff;color:#fff;text-shadow:0 2px 0 #1f7fc4}
+.btn.big small{color:#fff;opacity:.9;text-shadow:none}
+.btn.sm{min-height:46px;font-size:17px;padding:8px 12px;box-shadow:0 4px 0 var(--ink)}
+#ctrlBtn b{font-weight:700}
+#nextBox{pointer-events:auto;cursor:pointer}
+#nextBox.used{opacity:.55}
+#level{width:120px;height:22px;padding:0;position:relative;background:#fff;overflow:hidden}
+#level::before{content:"";position:absolute;left:50%;top:3px;bottom:3px;width:3px;margin-left:-1.5px;background:var(--ink);opacity:.35;border-radius:2px}
+#level i{position:absolute;top:2px;width:30px;height:12px;margin-left:-15px;left:50%;border-radius:999px;background:#6bf07c;border:2px solid var(--ink)}
+#level.off i{background:#ff9f43}
+/* Balance mode */
+#bStage{position:fixed;inset:0;overflow:hidden;background:var(--sky)}
+#bGame{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#bCam{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
+#bBtns{position:absolute;top:calc(env(safe-area-inset-top) + 10px);right:12px;display:flex;gap:8px;z-index:3}
+#bBtns .icon{width:46px;height:46px}
+#bBtns svg .w,#bBtns svg .x{fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round}
+#bBtns svg .x{display:none}
+#bMutebtn.off svg .w{display:none}
+#bMutebtn.off svg .x{display:inline}
+#bRecbtn{width:auto;padding:0 12px;font-size:17px;font-weight:700;gap:6px;display:flex}
+#bRecbtn::before{content:"";width:10px;height:10px;border-radius:50%;background:#bbb}
+#bRecbtn[aria-pressed=true]::before{background:var(--pink)}
+#bStage .screen{position:absolute;z-index:4}
+#bPaused,#bLoading{justify-content:center;background:rgba(43,27,46,.35)}
+#bOver{justify-content:flex-end}
+#bOverscore{font-size:64px;line-height:1;font-weight:700;color:var(--pink)}
+#bOversub{margin:-6px 0 0;font-size:17px;font-weight:600}
+#bNewbest{margin:0;font-size:18px;font-weight:700;background:var(--sun);border:3px solid var(--ink);border-radius:999px;padding:2px 14px;animation:pop .5s ease-out}
+#bOverstats{margin:0;font-size:15px;opacity:.8}
+#bUnlock{font-size:16px;font-weight:600;color:#7a33d6}
+#bCopytext{width:100%;height:96px;font:15px/1.3 system-ui,sans-serif;border:2px solid var(--ink);border-radius:12px;padding:8px;resize:none;-webkit-user-select:text;user-select:text}
+#bLoadmsg{margin:0;font-size:15px}
+.bar{width:100%;height:16px;border:3px solid var(--ink);border-radius:10px;overflow:hidden;background:#fff}
+.bar i{display:block;height:100%;width:0;background:var(--pink);transition:width .15s}
+#bFacecancel{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 24px);transform:translateX(-50%);width:auto;z-index:5}
+@media (max-height:700px){.btn.big{min-height:58px;font-size:26px}.stackbtns{gap:9px}.btn{min-height:50px}}
 @media (max-height:620px){#score{font-size:46px}h1{font-size:52px}.btn{min-height:50px}.btn.big{min-height:58px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -98,17 +136,22 @@ h1 span{display:inline-block;animation:wob 2.4s ease-in-out infinite;animation-d
 <section id="menu" class="screen">
   <div class="head">
     <h1 class="out" aria-label="Tippy Tower"><span style="--i:0">T</span><span style="--i:1">i</span><span style="--i:2">p</span><span style="--i:3">p</span><span style="--i:4">y</span><br><span style="--i:5">T</span><span style="--i:6">o</span><span style="--i:7">w</span><span style="--i:8">e</span><span style="--i:9">r</span></h1>
-    <p class="tag out">Tap to drop. Stack it sky high.</p>
+    <p class="tag out">Stack it sky high. Balance it on your head.</p>
   </div>
   <div class="stackbtns">
     <p id="loadMsg" class="out">Loading physics…</p>
-    <button id="playBtn" class="btn big" disabled>Play</button>
-    <button id="dailyBtn" class="btn sun" disabled>Daily challenge <small id="dailyInfo"></small></button>
+    <button id="playBtn" class="btn big" disabled>Tower</button>
+    <button id="balBtn" class="btn big blue" disabled>Balance</button>
+    <button id="dailyBtn" class="btn sun" disabled>Daily tower <small id="dailyInfo"></small></button>
     <div class="row">
-      <button id="themesBtn" class="btn">Themes</button>
-      <button id="muteBtn2" class="btn" aria-pressed="false">Sound on</button>
+      <button id="ctrlBtn" class="btn sm" aria-label="Controls">Controls: <b id="ctrlName">Touch</b></button>
+      <button id="camBtn" class="btn sm" hidden>Head cam</button>
     </div>
-    <div class="best out">Best <b id="menuBest">0.0 m</b></div>
+    <div class="row">
+      <button id="themesBtn" class="btn sm">Themes</button>
+      <button id="muteBtn2" class="btn sm" aria-pressed="false">Sound on</button>
+    </div>
+    <div class="best out">Tower <b id="menuBest">0.0 m</b> · Balance <b id="menuBBest">0</b></div>
   </div>
 </section>
 
@@ -127,11 +170,12 @@ h1 span{display:inline-block;animation:wob 2.4s ease-in-out infinite;animation-d
     <div id="bestLine">Best 0.0 m</div>
     <div id="modeTag" hidden>Daily</div>
     <div id="combo" class="chip" hidden>Perfect x2</div>
+    <div id="level" class="chip" hidden aria-hidden="true"><i></i></div>
     <div id="wind" class="chip" hidden><svg viewBox="0 0 26 18"><path d="M2 6h15a4 4 0 1 0-4-4M2 12h19a3.5 3.5 0 1 1-3.5 3.5" fill="none" stroke="#2b1b2e" stroke-width="2.6" stroke-linecap="round"/></svg><span id="windTxt">Gust</span></div>
   </div>
   <div class="side">
     <button id="muteBtn" class="icon" aria-label="Sound on"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="#2b1b2e"/><path id="muteWave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="#2b1b2e" stroke-width="2.2" stroke-linecap="round"/><path id="muteX" d="M16 9l6 6M22 9l-6 6" stroke="#2b1b2e" stroke-width="2.4" stroke-linecap="round" hidden/></svg></button>
-    <div id="nextBox"><span>Next</span><canvas id="nextCv"></canvas></div>
+    <div id="nextBox" role="button" aria-label="Swap with the next block"><span>Next</span><canvas id="nextCv"></canvas><span id="swapTag">swap</span></div>
   </div>
 </div>
 <div id="hint" hidden>Tap to drop</div>
@@ -161,10 +205,59 @@ h1 span{display:inline-block;animation:wob 2.4s ease-in-out infinite;animation-d
   </div>
 </section>
 
+<div id="bStage" hidden>
+  <canvas id="bGame" aria-label="Balance mode. Move your head to catch what falls."></canvas>
+  <video id="bCam" playsinline muted></video>
+  <div id="bBtns">
+    <button id="bRecbtn" class="icon" type="button" aria-pressed="false" hidden>Rec</button>
+    <button id="bMutebtn" class="icon" type="button" aria-label="Sound on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="#2b1b2e"/><path class="w" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M16 9l6 6M22 9l-6 6"/></svg></button>
+    <button id="bPausebtn" class="icon" type="button" aria-label="Pause" hidden><svg viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" rx="1.5" fill="#2b1b2e"/><rect x="14" y="4" width="5" height="16" rx="1.5" fill="#2b1b2e"/></svg></button>
+  </div>
+  <section id="bLoading" class="screen" hidden>
+    <div class="card">
+      <h2 id="bLoadtitle">Starting camera</h2>
+      <div class="bar"><i id="bLoadbar"></i></div>
+      <p id="bLoadmsg">Allow camera access when your browser asks.</p>
+      <button id="bLoadcancel" class="btn sm" type="button">Use touch instead</button>
+    </div>
+  </section>
+  <section id="bPaused" class="screen" hidden>
+    <div class="card">
+      <h2>Paused</h2>
+      <button id="bResume" class="btn big" type="button">Resume</button>
+      <button id="bRestart" class="btn" type="button">Restart</button>
+      <button id="bPmenu" class="btn" type="button">Menu</button>
+    </div>
+  </section>
+  <section id="bOver" class="screen" hidden>
+    <div class="card">
+      <h2 id="bOvertitle">Toppled!</h2>
+      <div id="bOverscore">0</div>
+      <p id="bOversub">things balanced</p>
+      <p id="bNewbest" hidden>New best!</p>
+      <p id="bOverstats"></p>
+      <div id="bUnlock" hidden></div>
+      <button id="bAgain" class="btn big" type="button">Again</button>
+      <div class="row">
+        <button id="bCopy" class="btn sm sun" type="button">Copy result</button>
+        <a id="bSaveclip" class="btn sm" hidden>Save clip</a>
+      </div>
+      <textarea id="bCopytext" readonly hidden aria-label="Result text"></textarea>
+      <button id="bOmenu" class="btn" type="button">Menu</button>
+    </div>
+  </section>
+  <button id="bFacecancel" class="btn sm" type="button" hidden>Use touch instead</button>
+</div>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/planck-js/1.4.2/planck.min.js"></script>
 <script src="js/data.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/render.js"></script>
+<script src="js/tilt.js"></script>
+<script src="js/balance-audio.js"></script>
+<script src="js/items.js"></script>
+<script src="js/tracking.js"></script>
+<script src="js/balance.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

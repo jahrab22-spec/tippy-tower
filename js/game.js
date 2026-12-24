@@ -25,11 +25,15 @@
   const RAIL_UP = 2.8;          // crane rail height above the grip point
   const LIFT = 2.2;             // how far the empty claw rises
   const TRI_N = (2 / Math.PI) * Math.asin(0.985);
+  const TILT_MAX = 0.45;        // most the tower's gravity leans with the phone (rad)
+  const MILES = [[10, 'Cloud level!'], [20, 'Sky high!'], [30, 'Into the stars!'], [40, 'Space tower!'], [50, 'Legendary!']];
+  const TILT = TT.tilt;
+  const HB = window.HB || {};
   const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ---------- saved data (localStorage can throw inside the sandbox) ----------
   const SKEY = 'tippy-tower-v1';
-  const save = { best: 0, theme: 'gumdrop', muted: false, plays: 0, tips: {}, daily: null };
+  const save = { best: 0, bbest: 0, ctrl: 'touch', theme: 'gumdrop', muted: false, plays: 0, tips: {}, daily: null };
   let storageOK = false;
   function loadSave() {
     try {
@@ -61,6 +65,10 @@
     if (!save.daily || save.daily.date !== k) save.daily = { date: k, best: 0, tries: 0, placed: 0, perfects: 0, q: '' };
     return save.daily;
   }
+  // A theme opens with a tall enough tower OR a big enough balance score.
+  function themeOpen(t) { return save.best >= t.unlock || (t.bunlock != null && (save.bbest || 0) >= t.bunlock); }
+  function openIds() { return TT.THEMES.filter(themeOpen).map((t) => t.id); }
+  function newlyOpen(before) { return TT.THEMES.filter((t) => themeOpen(t) && before.indexOf(t.id) < 0); }
   function vib(p) {
     try {
       // Chrome refuses (and logs) vibration until the person has tapped the page.
@@ -82,6 +90,7 @@
     ppm = Math.min(cw / 7.8, ch / 14);
     viewW = cw / ppm;
     viewH = ch / ppm;
+    measureMenu();
     if (G) updateNext();
   }
 
@@ -118,6 +127,7 @@
       wind: { state: 'off', t: 0, next: 0, dir: 1, str: 0, dur: 0, warn: 1.5, f: 0 },
       newBest: false, bestAtStart: daily ? dailyRec().best : save.best,
       cause: '', dieT: 0, final: 0, unlocked: [],
+      tilt: false, gx: 0, gy: -10, swapUsed: false, mile: 0,
     };
     world.on('begin-contact', onBegin);
     const first = makePiece();
@@ -343,7 +353,7 @@
     for (const b of G.blocks) {
       if (b.frozen || b.dead) continue;
       const v = b.body.getLinearVelocity();
-      const dvx = v.x - b.pvx, dvy = v.y - b.pvy + 10 * h;
+      const dvx = v.x - b.pvx - G.gx * h, dvy = v.y - b.pvy - G.gy * h;
       const dv = Math.sqrt(dvx * dvx + dvy * dvy);
       if (dv > 2.2 && b.landed && G.t - b.lastHit > 0.1) impact(b, dv);
       b.pvx = v.x;
@@ -362,7 +372,23 @@
     }
   }
 
+  function tiltGravity() {
+    let a = 0;
+    if (G.tilt && TILT.live && (mode === 'play' || mode === 'dying')) {
+      a = TILT.angle;
+      a = Math.abs(a) < 0.02 ? 0 : a - Math.sign(a) * 0.02;
+      a = clamp(a * 1.15, -TILT_MAX, TILT_MAX);
+    }
+    const gx = 10 * Math.sin(a), gy = -10 * Math.cos(a);
+    if (Math.abs(gx - G.gx) > 1e-3 || Math.abs(gy - G.gy) > 1e-3) {
+      G.gx = gx; G.gy = gy;
+      G.world.setGravity(V(gx, gy));
+    }
+    G.tiltA = a;
+  }
+
   function physics(dt) {
+    tiltGravity();
     G.acc += dt;
     let n = 0;
     while (G.acc >= STEP && n < 6) {
@@ -412,8 +438,16 @@
   // ---------- crane ----------
   function gap() { return mode === 'menu' || mode === 'loading' ? 1.2 : clamp(viewH * 0.18, 3, 4.5); }
   function gripTarget() { return G.towerTopS + gap() + G.claw.piece.def.bbox.h; }
+  // Where the first menu button starts (px), so the title-screen tower can stand on it.
+  let menuTop = 0;
+  function measureMenu() {
+    const r = $('playBtn').getBoundingClientRect();
+    if (r.height > 0) menuTop = r.top;
+  }
   function camTargetY() {
-    if (mode === 'menu' || mode === 'loading') return viewH * 0.12; // plinth sits just above the menu buttons
+    if (mode === 'menu' || mode === 'loading') {
+      return menuTop > 0 ? (menuTop - 6 - ch / 2) / ppm : viewH * 0.12;
+    }
     return Math.max(viewH / 2 - 3.4, G.claw.y + RAIL_UP - viewH * 0.3); // rail sits just under the HUD
   }
   function tri(p) { return ((2 / Math.PI) * Math.asin(0.985 * Math.sin(p))) / TRI_N; }
@@ -461,11 +495,31 @@
     b.sqv = 1.6;
     G.active = b;
     G.spawned++;
+    G.swapUsed = false;
+    $('nextBox').classList.remove('used');
     c.state = 'empty';
     c.t = 0;
     AU.drop();
     vib(8);
     $('hint').hidden = true;
+  }
+
+  // Swap the hanging block with the next one, once per drop.
+  function swapPiece() {
+    if (mode !== 'play' || !G || G.swapUsed) return;
+    const c = G.claw;
+    if (c.state !== 'ready' && c.state !== 'lowering') return;
+    const p = c.piece;
+    c.piece = G.next;
+    G.next = p;
+    G.swapUsed = true;
+    $('nextBox').classList.add('used');
+    c.state = 'lowering';
+    c.t = 0;
+    updateNext();
+    AU.spawn();
+    vib(8);
+    tip('swap', 'Swapped! You get one swap per drop.');
   }
 
   // ---------- tower bookkeeping ----------
@@ -506,6 +560,15 @@
     G.wobble = wob;
     if (mode === 'play' && topSet > G.score) {
       G.score = topSet;
+      const ms = MILES[G.mile];
+      if (ms && G.score >= ms[0]) {
+        G.mile++;
+        popup(ms[0] + ' m', 0, G.score + 2.4, '#ffd84d', 40);
+        popup(ms[1], 0, G.score + 1.6, '#ffffff', 26, 0.15);
+        for (let i = 0; i < 26; i++) addPart('conf', (Math.random() - 0.5) * 5, G.score + 2 + Math.random() * 2, (Math.random() - 0.5) * 4, Math.random() * 3, 1.4, 0.08, theme.colors[i % theme.colors.length]);
+        AU.reward();
+        vib([15, 25, 15]);
+      }
       if (!G.newBest && G.bestAtStart > 0 && G.score > G.bestAtStart) {
         G.newBest = true;
         popup('NEW BEST!', 0, G.score + 1.6, '#7cf0ff', 34);
@@ -543,7 +606,7 @@
     $('wind').hidden = true;
     const sc = Math.round(G.score * 10) / 10;
     G.final = sc;
-    const prevBest = save.best;
+    const before = openIds();
     save.plays++;
     if (sc > save.best) save.best = sc;
     if (G.daily) {
@@ -551,7 +614,7 @@
       d.tries++;
       if (sc >= d.best) { d.best = sc; d.placed = G.placed; d.perfects = G.perfects; d.q = qString(); }
     }
-    G.unlocked = TT.THEMES.filter((t) => t.unlock > prevBest && t.unlock <= save.best);
+    G.unlocked = newlyOpen(before);
     persist();
   }
 
@@ -575,12 +638,12 @@
     G.pops.push({ text, x, y, color, size, t: -(delay || 0) });
   }
   let toastTimer = 0;
-  function showToast(text) {
+  function showToast(text, ms) {
     const el = $('toast');
     el.textContent = text;
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+    toastTimer = setTimeout(() => el.classList.remove('show'), ms || 2800);
   }
   function tip(key, text) {
     if (save.tips[key]) return;
@@ -888,6 +951,14 @@
         ce.classList.add('pop');
       }
     } else { ce.hidden = true; hudCache.combo = 0; }
+    if (G.tilt) {
+      const lv = $('level');
+      const a = G.tiltA || 0;
+      const pos = (50 + (a / TILT_MAX) * 38).toFixed(1) + '%';
+      if (hudCache.lvlPos !== pos) { hudCache.lvlPos = pos; lv.firstElementChild.style.left = pos; }
+      const off = Math.abs(a) > 0.12;
+      if (hudCache.lvl !== off) { hudCache.lvl = off; lv.classList.toggle('off', off); }
+    }
     const w = G.wind, we = $('wind');
     const ws = w.state === 'warn' || w.state === 'gust' ? w.state : '';
     if (hudCache.wind !== ws + w.dir) {
@@ -911,11 +982,34 @@
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   }
 
-  function startRun(kind) {
+  // Turn on the tilt sensor if the player picked tilt. Resolves to the controls to use.
+  function prepControls() {
+    if (save.ctrl !== 'tilt') return Promise.resolve('touch');
+    if (TILT.live) { TILT.calibrate(); return Promise.resolve('tilt'); }
+    return TILT.enable().then((ok) => (ok ? TILT.waitLive(1200) : false)).then((live) => {
+      if (live) { TILT.calibrate(); return 'tilt'; }
+      TILT.disable();
+      showToast("No tilt sensor here, so it's touch for now. Open the game in your phone's browser to tilt.", 4200);
+      return 'touch';
+    });
+  }
+  let starting = false;
+  function begin(fn) {
+    if (starting) return;
+    starting = true;
     AU.init();
     AU.click();
+    prepControls().then((c) => { starting = false; fn(c); }, () => { starting = false; fn('touch'); });
+  }
+
+  function startRun(kind, ctrl) {
+    AU.init();
     mode = 'play';
     newGame(kind);
+    G.tilt = ctrl === 'tilt';
+    $('level').hidden = !G.tilt;
+    $('nextBox').classList.remove('used');
+    $('hint').textContent = G.tilt ? 'Tap to drop · keep it level' : 'Tap to drop';
     show(null);
     $('hud').hidden = false;
     $('modeTag').hidden = !G.daily;
@@ -925,9 +1019,22 @@
     for (const k in hudCache) delete hudCache[k];
     updateHUD();
     updateNext();
-    $('hint').hidden = save.plays >= 3;
+    $('hint').hidden = save.plays >= 3 && !(G.tilt && !save.tips.tiltHint);
+    if (G.tilt && !save.tips.tiltHint) { save.tips.tiltHint = 1; persist(); }
     blurActive();
     last = performance.now();
+  }
+
+  function startBalance(ctrl) {
+    if (!HB.start) return;
+    AU.init();
+    mode = 'away';
+    show(null);
+    $('hud').hidden = true;
+    $('hint').hidden = true;
+    AU.suspend();
+    HB.syncMute(save.muted);
+    HB.start(ctrl);
   }
 
   function toMenu() {
@@ -942,6 +1049,8 @@
 
   function refreshMenu() {
     $('menuBest').textContent = save.best.toFixed(1) + ' m';
+    $('menuBBest').textContent = String(save.bbest || 0);
+    $('ctrlName').textContent = save.ctrl === 'tilt' ? 'Tilt' : 'Touch';
     const d = save.daily && save.daily.date === todayKey() ? save.daily : null;
     $('dailyInfo').textContent = d && d.tries ? 'No. ' + dailyNumber() + ' · ' + d.best.toFixed(1) + ' m' : 'No. ' + dailyNumber();
     const mb = $('muteBtn2');
@@ -971,6 +1080,7 @@
     $('muteWave').style.display = m ? 'none' : '';
     $('muteX').hidden = !m;
     $('muteBtn').setAttribute('aria-label', m ? 'Sound off' : 'Sound on');
+    if (HB.syncMute) HB.syncMute(m);
     refreshMenu();
   }
 
@@ -1031,26 +1141,27 @@
   function renderThemes() {
     const grid = $('themeGrid');
     grid.innerHTML = TT.THEMES.map((t) => {
-      const locked = save.best < t.unlock;
+      const locked = !themeOpen(t);
       const sel = t.id === theme.id;
-      return '<button class="tcard' + (sel ? ' sel' : '') + '" data-id="' + t.id + '"' + (locked ? ' aria-disabled="true"' : '') + '><canvas></canvas><b>' + t.name + '</b><span>' + (locked ? 'Reach ' + t.unlock + ' m' : sel ? 'Selected' : 'Tap to use') + '</span></button>';
+      return '<button class="tcard' + (sel ? ' sel' : '') + '" data-id="' + t.id + '"' + (locked ? ' aria-disabled="true"' : '') + '><canvas></canvas><b>' + t.name + '</b><span>' + (locked ? t.unlock + ' m tower or ' + t.bunlock + ' balanced' : sel ? 'Selected' : 'Tap to use') + '</span></button>';
     }).join('');
     requestAnimationFrame(() => {
       for (const el of grid.querySelectorAll('.tcard')) {
         const t = TT.THEME[el.dataset.id];
-        R.drawThemeCard(el.querySelector('canvas'), t, save.best < t.unlock);
+        R.drawThemeCard(el.querySelector('canvas'), t, !themeOpen(t));
       }
     });
   }
   function pickTheme(id) {
     const t = TT.THEME[id];
-    if (!t || save.best < t.unlock) { AU.yikes(); return; }
+    if (!t || !themeOpen(t)) { AU.yikes(); return; }
     theme = t;
     save.theme = id;
     persist();
     AU.click();
     document.documentElement.style.setProperty('--sky', t.sky[0]);
     if (G) for (const b of G.blocks) b.color = colorOf(b);
+    if (HB.refreshTheme) HB.refreshTheme();
     renderThemes();
     updateNext();
   }
@@ -1064,6 +1175,8 @@
   addEventListener('keydown', (e) => {
     if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowDown') {
       if (mode === 'play') { e.preventDefault(); AU.init(); drop(); }
+    } else if (e.code === 'KeyS' || e.code === 'ArrowUp') {
+      if (mode === 'play') { e.preventDefault(); swapPiece(); }
     } else if (e.code === 'Escape' || e.code === 'KeyP') {
       if (mode === 'play') pause();
       else if (mode === 'paused') resume();
@@ -1072,8 +1185,34 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
   addEventListener('resize', resize);
 
-  $('playBtn').addEventListener('click', () => startRun('play'));
-  $('dailyBtn').addEventListener('click', () => startRun('daily'));
+  $('playBtn').addEventListener('click', () => begin((c) => startRun('play', c)));
+  $('dailyBtn').addEventListener('click', () => begin((c) => startRun('daily', c)));
+  $('balBtn').addEventListener('click', () => begin((c) => startBalance(c)));
+  $('camBtn').addEventListener('click', () => { AU.init(); AU.click(); startBalance('camera'); });
+  $('ctrlBtn').addEventListener('click', () => {
+    AU.init();
+    AU.click();
+    if (save.ctrl === 'tilt') {
+      save.ctrl = 'touch';
+      TILT.disable();
+      persist();
+      refreshMenu();
+      showToast('Touch controls: tap to drop, drag to steer your head.');
+      return;
+    }
+    TILT.enable().then((ok) => (ok ? TILT.waitLive(1200) : false)).then((live) => {
+      if (live) {
+        save.ctrl = 'tilt';
+        persist();
+        refreshMenu();
+        showToast('Tilt on! Tower: keep the phone level. Balance: tilt to move your head.', 3800);
+      } else {
+        TILT.disable();
+        showToast("This browser isn't sharing the tilt sensor. Open the game in your phone's browser (Safari or Chrome) to tilt.", 4600);
+      }
+    });
+  });
+  $('nextBox').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); AU.init(); swapPiece(); });
   $('themesBtn').addEventListener('click', openThemes);
   $('themesBack').addEventListener('click', () => { AU.click(); show('menu'); });
   $('themeGrid').addEventListener('click', (e) => {
@@ -1084,9 +1223,9 @@
   $('muteBtn2').addEventListener('click', () => { AU.init(); setMuted(!save.muted); AU.click(); });
   $('pauseBtn').addEventListener('click', (e) => { e.stopPropagation(); pause(); });
   $('resumeBtn').addEventListener('click', resume);
-  $('restartBtn').addEventListener('click', () => startRun(G.kind === 'daily' ? 'daily' : 'play'));
+  $('restartBtn').addEventListener('click', () => begin((c) => startRun(G.kind === 'daily' ? 'daily' : 'play', c)));
   $('quitBtn').addEventListener('click', toMenu);
-  $('retryBtn').addEventListener('click', () => startRun(G.kind === 'daily' ? 'daily' : 'play'));
+  $('retryBtn').addEventListener('click', () => begin((c) => startRun(G.kind === 'daily' ? 'daily' : 'play', c)));
   $('menuBtn').addEventListener('click', toMenu);
   $('copyBtn').addEventListener('click', copyResult);
 
@@ -1097,6 +1236,7 @@
     last = now;
     if (!(dt > 0)) dt = 0;
     if (dt > 0.05) dt = 0.05;
+    if (mode === 'away') return;
     if (mode !== 'paused' && mode !== 'loading') update(dt);
     if (G) draw();
   }
@@ -1106,11 +1246,18 @@
     if (!had && data && typeof data === 'object') {
       // Storage was empty or blocked: fall back to what the page kept across reloads.
       if (typeof data.best === 'number') save.best = Math.max(save.best, data.best);
+      if (typeof data.bbest === 'number') save.bbest = Math.max(save.bbest, data.bbest);
       if (typeof data.muted === 'boolean') save.muted = data.muted;
       if (typeof data.theme === 'string') save.theme = data.theme;
       if (data.daily && typeof data.daily === 'object') save.daily = data.daily;
     }
-    theme = TT.THEME[save.theme] && save.best >= TT.THEME[save.theme].unlock ? TT.THEME[save.theme] : TT.THEMES[0];
+    try {
+      // Carry over a best score from the old stand-alone Head Balance page on the same site.
+      const hb = parseInt(localStorage.getItem('hb.best'), 10);
+      if (hb > (save.bbest || 0)) save.bbest = hb;
+    } catch (e) { /* ignore */ }
+    if (save.ctrl !== 'tilt') save.ctrl = 'touch';
+    theme = TT.THEME[save.theme] && themeOpen(TT.THEME[save.theme]) ? TT.THEME[save.theme] : TT.THEMES[0];
     document.documentElement.style.setProperty('--sky', theme.sky[0]);
     AU.setMuted(save.muted);
     setMuted(save.muted);
@@ -1120,21 +1267,50 @@
     $('loadMsg').hidden = true;
     $('playBtn').disabled = false;
     $('dailyBtn').disabled = false;
+    $('balBtn').disabled = !HB.start;
+    $('camBtn').hidden = !(HB.cameraBlockReason && !HB.cameraBlockReason());
     refreshMenu();
+    measureMenu();
+    if (G) cam.y = camTargetY();
     last = performance.now();
     requestAnimationFrame(frame);
   }
 
+  // What Balance mode (balance.js) uses from the shell.
+  TT.app = {
+    get save() { return save; },
+    get theme() { return theme; },
+    persist,
+    toast: showToast,
+    vib,
+    toggleMute() { setMuted(!save.muted); },
+    balanceOver(score) {
+      const before = openIds();
+      if (score > (save.bbest || 0)) save.bbest = score;
+      persist();
+      return newlyOpen(before).map((t) => t.name);
+    },
+    balanceExit() {
+      AU.init();
+      AU.click();
+      mode = 'menu';
+      newGame('menu');
+      show('menu');
+      refreshMenu();
+      last = performance.now();
+    },
+  };
+
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) {
-    try { hot.snapshot(() => ({ best: save.best, theme: save.theme, muted: save.muted, daily: save.daily })); } catch (e) { /* ignore */ }
+    try { hot.snapshot(() => ({ best: save.best, bbest: save.bbest, theme: save.theme, muted: save.muted, daily: save.daily })); } catch (e) { /* ignore */ }
   }
   if (hot && hot.ready) hot.ready(boot);
   else boot((hot && hot.data) || {});
 
   // Debug/testing hook (harmless in production).
   window.__tippy = {
-    get G() { return G; }, get mode() { return mode; }, drop, cam,
+    get G() { return G; }, get mode() { return mode; }, drop, swapPiece, cam, startRun, startBalance,
     // Advance the game by n fixed frames (used by automated tests when rAF is throttled).
     tick(n, dt, each) { for (let i = 0; i < n; i++) { if (each) each(); if (mode !== 'paused') update(dt || 1 / 60); } draw(); },
   };

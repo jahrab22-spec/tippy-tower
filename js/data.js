@@ -118,7 +118,7 @@
   // ---------- themes (unlocked by best height, any mode) ----------
   TT.THEMES = [
     {
-      id: 'gumdrop', name: 'Gumdrop', unlock: 0, style: 'candy',
+      id: 'gumdrop', name: 'Gumdrop', unlock: 0, bunlock: 0, style: 'candy',
       sky: ['#5fc2ff', '#d9f3ff'], far: ['#a9dcf5', '#8ccbe8'], sun: '#fff1a8',
       sea: ['#29b6c9', '#0d7f99'], foam: '#e9fbff',
       plinth: ['#ff8fab', '#e86a8a'], frost: '#fff6fa',
@@ -126,7 +126,7 @@
       ink: '#2b1b2e',
     },
     {
-      id: 'toybox', name: 'Toybox', unlock: 10, style: 'brick',
+      id: 'toybox', name: 'Toybox', unlock: 10, bunlock: 8, style: 'brick',
       sky: ['#ff9f5a', '#ffe3bf'], far: ['#f6b98d', '#e9a07a'], sun: '#fff4d0',
       sea: ['#2f8fd8', '#1a5ea8'], foam: '#e8f4ff',
       plinth: ['#4f5b6b', '#394350'], frost: '#ffc300',
@@ -134,7 +134,7 @@
       ink: '#1b1b24',
     },
     {
-      id: 'jelly', name: 'Jelly', unlock: 20, style: 'jelly',
+      id: 'jelly', name: 'Jelly', unlock: 20, bunlock: 15, style: 'jelly',
       sky: ['#b57cff', '#ffcde9'], far: ['#d9a8f0', '#c996e6'], sun: '#ffe9f6',
       sea: ['#ff7fb7', '#c4478a'], foam: '#ffe6f3',
       plinth: ['#7a4cc9', '#5d36a3'], frost: '#ffd1ec',
@@ -142,7 +142,7 @@
       ink: '#2a1236',
     },
     {
-      id: 'neon', name: 'Neon Night', unlock: 30, style: 'neon', night: true,
+      id: 'neon', name: 'Neon Night', unlock: 30, bunlock: 22, style: 'neon', night: true,
       sky: ['#090528', '#2b1160'], far: ['#22104d', '#1a0b3d'], sun: '#ff2bd6',
       sea: ['#160a3a', '#07031a'], foam: '#2bf2ff',
       plinth: ['#1a0d3f', '#120830'], frost: '#2bf2ff',
@@ -150,7 +150,7 @@
       ink: '#ffffff',
     },
     {
-      id: 'gold', name: 'Gold Rush', unlock: 45, style: 'gold', lightClaw: true,
+      id: 'gold', name: 'Gold Rush', unlock: 45, bunlock: 30, style: 'gold', lightClaw: true,
       sky: ['#1c2a6b', '#6b7fe0'], far: ['#3b4a9a', '#33408a'], sun: '#ffe58f',
       sea: ['#1d3c8f', '#0c1f57'], foam: '#ffe58f',
       plinth: ['#2a2350', '#1d1840'], frost: '#ffd35c',
