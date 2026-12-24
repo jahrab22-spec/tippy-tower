@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Tippy Tower</title>
+<meta name="claude:search" content="Tippy Tower is a one-thumb physics stacking game for phones. A crane slides a wobbly block with a cute face across the top of the screen and you tap to drop it, building a tower as high as you can while wind gusts try to knock it over. Perfect drops glue blocks together and build combos, and a daily challenge gives everyone the same pieces. A casual tower-stacking, block-dropping arcade game with candy colours.">
+<meta name="theme-color" content="#5fc2ff">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#2b1b2e;--pink:#ff4f79;--pinkd:#c92f58;--card:#fffaf3;--sun:#ffd84d;--sky:#5fc2ff;color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--sky);color:var(--ink);font:500 16px/1.4 Fredoka,system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;overscroll-behavior:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:inherit}
+[hidden]{display:none!important}
+.out{color:#fff;text-shadow:3px 0 0 var(--ink),-3px 0 0 var(--ink),0 3px 0 var(--ink),0 -3px 0 var(--ink),2px 2px 0 var(--ink),-2px -2px 0 var(--ink),2px -2px 0 var(--ink),-2px 2px 0 var(--ink),0 6px 0 var(--ink)}
+
+/* screens */
+.screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;gap:14px;padding:calc(env(safe-area-inset-top) + 22px) 18px calc(env(safe-area-inset-bottom) + 22px);pointer-events:none}
+.screen>*{pointer-events:auto}
+#menu{justify-content:space-between}
+.head{text-align:center;pointer-events:none}
+h1{margin:0;font-size:clamp(54px,17vw,84px);line-height:.9;font-weight:700;letter-spacing:.5px}
+h1 span{display:inline-block;animation:wob 2.4s ease-in-out infinite;animation-delay:calc(var(--i) * -.18s)}
+@keyframes wob{0%,100%{transform:rotate(-5deg) translateY(0)}50%{transform:rotate(5deg) translateY(-4px)}}
+.tag{margin:12px 0 0;font-size:18px;font-weight:600}
+.stackbtns{display:flex;flex-direction:column;align-items:center;gap:12px;width:min(340px,100%)}
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:56px;padding:12px 20px;border:3px solid var(--ink);border-radius:18px;background:#fff;box-shadow:0 5px 0 var(--ink);font-size:21px;font-weight:600;cursor:pointer;transition:transform .07s,box-shadow .07s}
+.btn:active{transform:translateY(4px);box-shadow:0 1px 0 var(--ink)}
+.btn:focus-visible,.icon:focus-visible,.tcard:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.btn.big{min-height:68px;font-size:30px;font-weight:700;background:var(--pink);color:#fff;text-shadow:0 2px 0 var(--pinkd)}
+.btn.sun{background:var(--sun)}
+.btn small{font-size:14px;font-weight:600;opacity:.75}
+.btn:disabled{opacity:.6}
+.row{display:flex;gap:12px;width:100%}
+.row .btn{flex:1 1 0}
+.best{font-size:17px;font-weight:600}
+.best b{font-weight:700}
+#loadMsg{margin:0;font-size:15px;font-weight:600;text-align:center;max-width:320px}
+.card{width:min(360px,100%);background:var(--card);border:3px solid var(--ink);border-radius:26px;box-shadow:0 8px 0 var(--ink);padding:20px 18px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px}
+.card h2{margin:0;font-size:34px;line-height:1;font-weight:700}
+#pause,#themes{justify-content:center;background:rgba(43,27,46,.35)}
+#over{justify-content:flex-end}
+#overKind{font-size:15px;font-weight:600;opacity:.7;margin-top:-4px}
+#overScore{font-size:64px;line-height:1;font-weight:700;color:var(--pink)}
+#overScore small{font-size:28px;margin-left:4px}
+#overBest{font-size:18px;font-weight:600}
+#overBest.nb{background:var(--sun);border:3px solid var(--ink);border-radius:999px;padding:2px 14px;animation:pop .5s ease-out}
+#overStats{font-size:15px;opacity:.8}
+#unlockMsg{font-size:16px;font-weight:600;color:#7a33d6}
+#copyText{width:100%;height:96px;font:15px/1.3 system-ui,sans-serif;border:2px solid var(--ink);border-radius:12px;padding:8px;resize:none;-webkit-user-select:text;user-select:text}
+#themeGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%}
+.tcard{display:flex;flex-direction:column;gap:2px;padding:6px 6px 8px;border:3px solid var(--ink);border-radius:16px;background:#fff;cursor:pointer;text-align:center;box-shadow:0 4px 0 var(--ink)}
+.tcard canvas{width:100%;height:84px;border-radius:10px;display:block}
+.tcard b{font-size:16px;font-weight:700}
+.tcard span{font-size:13px;opacity:.75}
+.tcard.sel{background:var(--sun)}
+.tcard[aria-disabled=true]{cursor:default;opacity:.85}
+
+/* HUD */
+#hud{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 10px) 12px 0;display:grid;grid-template-columns:52px minmax(0,1fr) 52px;gap:8px;align-items:start;pointer-events:none}
+.icon{pointer-events:auto;width:50px;height:50px;border:3px solid var(--ink);border-radius:16px;background:#fff;box-shadow:0 4px 0 var(--ink);display:grid;place-items:center;cursor:pointer;padding:0}
+.icon:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
+.icon svg{width:24px;height:24px}
+#scoreBox{display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none}
+#score{font-size:58px;line-height:1;font-weight:700}
+#score small{font-size:26px;margin-left:3px}
+#bestLine{font-size:16px;font-weight:600;color:#fff;text-shadow:0 2px 0 var(--ink),2px 0 0 var(--ink),-2px 0 0 var(--ink),0 -2px 0 var(--ink)}
+#modeTag{font-size:13px;font-weight:700;background:var(--sun);border:2px solid var(--ink);border-radius:999px;padding:1px 10px}
+.chip{display:flex;align-items:center;gap:6px;font-size:17px;font-weight:700;border:3px solid var(--ink);border-radius:999px;padding:3px 12px;background:#fff}
+#combo{background:var(--sun)}
+.pop{animation:pop .35s ease-out}
+@keyframes pop{0%{transform:scale(.6)}60%{transform:scale(1.15)}100%{transform:scale(1)}}
+#wind{background:#e8f7ff}
+#wind svg{width:26px;height:18px}
+#wind.left svg{transform:scaleX(-1)}
+#wind.warn{animation:blink .35s steps(2) infinite}
+#wind.gust{background:#ff9f43;color:#fff;text-shadow:0 2px 0 var(--ink)}
+@keyframes blink{50%{opacity:.35}}
+#nextBox{grid-column:3;display:flex;flex-direction:column;align-items:center;gap:2px;margin-top:10px;background:rgba(255,255,255,.85);border:3px solid var(--ink);border-radius:14px;padding:4px 2px 2px;pointer-events:none}
+#nextBox span{font-size:12px;font-weight:700;line-height:1}
+#nextCv{width:44px;height:40px;display:block}
+.side{display:flex;flex-direction:column;align-items:center}
+#hint{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 34vh);transform:translateX(-50%);font-size:22px;font-weight:700;background:#fff;border:3px solid var(--ink);border-radius:999px;padding:8px 22px;box-shadow:0 5px 0 var(--ink);pointer-events:none;white-space:nowrap;animation:bob 1s ease-in-out infinite}
+@keyframes bob{50%{transform:translateX(-50%) translateY(-8px)}}
+#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 172px);transform:translateX(-50%) translateY(-10px);width:max-content;max-width:min(92vw,360px);text-align:center;font-size:17px;font-weight:600;background:var(--card);border:3px solid var(--ink);border-radius:16px;padding:8px 16px;box-shadow:0 4px 0 var(--ink);pointer-events:none;opacity:0;transition:opacity .25s,transform .25s}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+@media (max-height:620px){#score{font-size:46px}h1{font-size:52px}.btn{min-height:50px}.btn.big{min-height:58px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Tippy Tower game. Tap to drop the block."></canvas>
+
+<section id="menu" class="screen">
+  <div class="head">
+    <h1 class="out" aria-label="Tippy Tower"><span style="--i:0">T</span><span style="--i:1">i</span><span style="--i:2">p</span><span style="--i:3">p</span><span style="--i:4">y</span><br><span style="--i:5">T</span><span style="--i:6">o</span><span style="--i:7">w</span><span style="--i:8">e</span><span style="--i:9">r</span></h1>
+    <p class="tag out">Tap to drop. Stack it sky high.</p>
+  </div>
+  <div class="stackbtns">
+    <p id="loadMsg" class="out">Loading physics…</p>
+    <button id="playBtn" class="btn big" disabled>Play</button>
+    <button id="dailyBtn" class="btn sun" disabled>Daily challenge <small id="dailyInfo"></small></button>
+    <div class="row">
+      <button id="themesBtn" class="btn">Themes</button>
+      <button id="muteBtn2" class="btn" aria-pressed="false">Sound on</button>
+    </div>
+    <div class="best out">Best <b id="menuBest">0.0 m</b></div>
+  </div>
+</section>
+
+<section id="themes" class="screen" hidden>
+  <div class="card">
+    <h2>Themes</h2>
+    <div id="themeGrid"></div>
+    <button id="themesBack" class="btn">Back</button>
+  </div>
+</section>
+
+<div id="hud" hidden>
+  <div class="side"><button id="pauseBtn" class="icon" aria-label="Pause"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" rx="1.5" fill="#2b1b2e"/><rect x="14" y="4" width="5" height="16" rx="1.5" fill="#2b1b2e"/></svg></button></div>
+  <div id="scoreBox">
+    <div id="score" class="out"><span id="scoreNum">0.0</span><small>m</small></div>
+    <div id="bestLine">Best 0.0 m</div>
+    <div id="modeTag" hidden>Daily</div>
+    <div id="combo" class="chip" hidden>Perfect x2</div>
+    <div id="wind" class="chip" hidden><svg viewBox="0 0 26 18"><path d="M2 6h15a4 4 0 1 0-4-4M2 12h19a3.5 3.5 0 1 1-3.5 3.5" fill="none" stroke="#2b1b2e" stroke-width="2.6" stroke-linecap="round"/></svg><span id="windTxt">Gust</span></div>
+  </div>
+  <div class="side">
+    <button id="muteBtn" class="icon" aria-label="Sound on"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="#2b1b2e"/><path id="muteWave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="#2b1b2e" stroke-width="2.2" stroke-linecap="round"/><path id="muteX" d="M16 9l6 6M22 9l-6 6" stroke="#2b1b2e" stroke-width="2.4" stroke-linecap="round" hidden/></svg></button>
+    <div id="nextBox"><span>Next</span><canvas id="nextCv"></canvas></div>
+  </div>
+</div>
+<div id="hint" hidden>Tap to drop</div>
+<div id="toast" role="status"></div>
+
+<section id="pause" class="screen" hidden>
+  <div class="card">
+    <h2>Paused</h2>
+    <button id="resumeBtn" class="btn big">Resume</button>
+    <button id="restartBtn" class="btn">Restart</button>
+    <button id="quitBtn" class="btn">Menu</button>
+  </div>
+</section>
+
+<section id="over" class="screen" hidden>
+  <div class="card">
+    <h2 id="overTitle">Toppled!</h2>
+    <div id="overKind"></div>
+    <div id="overScore">0.0<small>m</small></div>
+    <div id="overBest">Best 0.0 m</div>
+    <div id="overStats"></div>
+    <div id="unlockMsg" hidden></div>
+    <button id="retryBtn" class="btn big">Retry</button>
+    <button id="copyBtn" class="btn sun" hidden>Copy result</button>
+    <textarea id="copyText" readonly hidden aria-label="Daily result text"></textarea>
+    <button id="menuBtn" class="btn">Menu</button>
+  </div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/planck-js/1.4.2/planck.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/render.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
