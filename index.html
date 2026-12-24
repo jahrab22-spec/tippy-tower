@@ -36,6 +36,7 @@ h1 span{display:inline-block;animation:wob 2.4s ease-in-out infinite;animation-d
 .btn small{font-size:14px;font-weight:600;opacity:.75}
 .btn:disabled{opacity:.6}
 .row{display:flex;gap:12px;width:100%}
+a.btn{color:var(--ink);text-decoration:none}
 .row .btn{flex:1 1 0}
 .best{font-size:17px;font-weight:600}
 .best b{font-weight:700}
@@ -109,8 +110,8 @@ h1 span{display:inline-block;animation:wob 2.4s ease-in-out infinite;animation-d
 #bBtns svg .x{display:none}
 #bMutebtn.off svg .w{display:none}
 #bMutebtn.off svg .x{display:inline}
-#bRecbtn{width:auto;padding:0 12px;font-size:17px;font-weight:700;gap:6px;display:flex}
-#bRecbtn::before{content:"";width:10px;height:10px;border-radius:50%;background:#bbb}
+#bRecbtn{flex-direction:column;gap:2px;font-size:11px;font-weight:700;letter-spacing:.04em;line-height:1}
+#bRecbtn::before{content:"";width:11px;height:11px;border-radius:50%;background:#bbb}
 #bRecbtn[aria-pressed=true]::before{background:var(--pink)}
 #bStage .screen{position:absolute;z-index:4}
 #bPaused,#bLoading{justify-content:center;background:rgba(43,27,46,.35)}
@@ -119,6 +120,11 @@ h1 span{display:inline-block;animation:wob 2.4s ease-in-out infinite;animation-d
 #bOversub{margin:-6px 0 0;font-size:17px;font-weight:600}
 #bNewbest{margin:0;font-size:18px;font-weight:700;background:var(--sun);border:3px solid var(--ink);border-radius:999px;padding:2px 14px;animation:pop .5s ease-out}
 #bOverstats{margin:0;font-size:15px;opacity:.8}
+#bOvertop{display:flex;align-items:center;justify-content:center;gap:16px;width:100%}
+#bOvertop>div{display:flex;flex-direction:column;align-items:center;gap:8px}
+#bPhoto{display:block;max-width:44%;max-height:min(24vh,180px);border:3px solid var(--ink);border-radius:10px;box-shadow:0 4px 0 var(--ink);transform:rotate(-3deg);animation:pop .5s ease-out}
+#bOver .row{flex-wrap:wrap}
+#bOver .row .btn{flex:1 1 120px}
 #bUnlock{font-size:16px;font-weight:600;color:#7a33d6}
 #bCopytext{width:100%;height:96px;font:15px/1.3 system-ui,sans-serif;border:2px solid var(--ink);border-radius:12px;padding:8px;resize:none;-webkit-user-select:text;user-select:text}
 #bLoadmsg{margin:0;font-size:15px}
@@ -209,7 +215,7 @@ h1 span{display:inline-block;animation:wob 2.4s ease-in-out infinite;animation-d
   <canvas id="bGame" aria-label="Balance mode. Move your head to catch what falls."></canvas>
   <video id="bCam" playsinline muted></video>
   <div id="bBtns">
-    <button id="bRecbtn" class="icon" type="button" aria-pressed="false" hidden>Rec</button>
+    <button id="bRecbtn" class="icon" type="button" aria-pressed="false" aria-label="Record a clip" hidden>REC</button>
     <button id="bMutebtn" class="icon" type="button" aria-label="Sound on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="#2b1b2e"/><path class="w" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M16 9l6 6M22 9l-6 6"/></svg></button>
     <button id="bPausebtn" class="icon" type="button" aria-label="Pause" hidden><svg viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" rx="1.5" fill="#2b1b2e"/><rect x="14" y="4" width="5" height="16" rx="1.5" fill="#2b1b2e"/></svg></button>
   </div>
@@ -231,15 +237,21 @@ h1 span{display:inline-block;animation:wob 2.4s ease-in-out infinite;animation-d
   </section>
   <section id="bOver" class="screen" hidden>
     <div class="card">
-      <h2 id="bOvertitle">Toppled!</h2>
-      <div id="bOverscore">0</div>
-      <p id="bOversub">things balanced</p>
+      <div id="bOvertop">
+        <img id="bPhoto" alt="Snapshot of you and your stack as it toppled" hidden>
+        <div>
+          <h2 id="bOvertitle">Toppled!</h2>
+          <div id="bOverscore">0</div>
+          <p id="bOversub">things balanced</p>
+        </div>
+      </div>
       <p id="bNewbest" hidden>New best!</p>
       <p id="bOverstats"></p>
       <div id="bUnlock" hidden></div>
       <button id="bAgain" class="btn big" type="button">Again</button>
       <div class="row">
         <button id="bCopy" class="btn sm sun" type="button">Copy result</button>
+        <a id="bSavephoto" class="btn sm" hidden>Save photo</a>
         <a id="bSaveclip" class="btn sm" hidden>Save clip</a>
       </div>
       <textarea id="bCopytext" readonly hidden aria-label="Result text"></textarea>

@@ -11,7 +11,10 @@ const pl = window.planck;
 
 const INK = '#2A1433', PINK = '#FF3D6E', CREAM = '#FFF6E0', SUN = '#FFC83D', TRAYC = '#3D7BF7';
 const SKIN = '#FFC49A', HAIR = '#4A2350';
-const VIEW_H = 13, TOUCH_Y = 4.2, GRAV = -11, DT = 1 / 60, LIVES = 3;
+const VIEW_H = 13, TOUCH_Y = 4.2, CAM_Y = 4.5, GRAV = -11, DT = 1 / 60, LIVES = 3;
+// Head cam puts your live face on the character. Head oval, and where the face sits in it (head-local units).
+const HEAD_C = 1.32, HEAD_RX = 1.0, HEAD_RY = 1.2, FACE_W = 1.62, FACE_Y = 1.42;
+const FACE_GAIN = 2.4; // tray travel (world units) per face-width of head movement
 const BASE = ['book', 'pizza', 'mug', 'cake'];
 const UNLOCKS = [{ type: 'fish', at: 4 }, { type: 'jelly', at: 7 }, { type: 'cat', at: 10 }, { type: 'anvil', at: 13 }, { type: 'melon', at: 16 }];
 const WIND_AT = 19;
@@ -39,10 +42,13 @@ let heartPop = [0, 0, 0], scorePop = 0, timeScale = 1, endT = 0, countT = 0, cou
 let best = 0, prevBest = 0, beatBest = false, newThemes = [];
 let attractReset = -1, torsoX = 0, idCounter = 1, faceHold = false;
 const mood = { kind: 'happy', t: 0, blink: 2.5 };
-const ctl = { tx: 0, sx: 0, lean: 0, tilt: 0, cx: 0, cy: TOUCH_Y, ca: 0, keys: {} };
-const face = { found: false, x: 0, y: 0, a: 0, seen: -1e9 };
+const ctl = { tx: 0, sx: 0, lean: 0, tilt: 0, cx: 0, cy: 0, ca: 0, keys: {} };
+// face.x: tray target, face.y: nod offset, face.a: head roll.
+// face.crop: where the face is in the camera frame (mirrored video px), used to cut it out.
+const face = { found: false, x: 0, y: 0, a: 0, seen: -1e9, ny0: null, crop: null };
 const fx = new HB.OneEuro(1.4, 0.35), fy = new HB.OneEuro(1.4, 0.35), fa = new HB.OneEuro(1.2, 0.6);
-let faceWs = [], scaleLocked = false;
+const skin = { r: 255, g: 196, b: 154, css: SKIN, got: false, t: -1e9 };
+let skinCtx = null, photo = null;
 let tracker = null, camToken = 0;
 let backdrop = null;
 
@@ -57,10 +63,8 @@ function worldFromBase(px, py) { return [(px - W / 2) / S, (H - FL - py) / S]; }
 function worldFromScreen(px, py) { return worldFromBase(W / 2 + (px - W / 2) / zoom, ZY() + (py - ZY()) / zoom); }
 function toScreen(x, y) { return [W / 2 + (bx(x) - W / 2) * zoom, ZY() + (by(y) - ZY()) * zoom]; }
 
-function layoutScale() {
-  if (mode === 'camera') { FL = 0; if (!scaleLocked && !faceWs.length) S = H / 14; }
-  else { FL = Math.round(H * 0.07); S = (H - FL) / VIEW_H; }
-}
+function layoutScale() { FL = Math.round(H * 0.07); S = (H - FL) / VIEW_H; }
+const baseY = () => mode === 'camera' ? CAM_Y : TOUCH_Y;
 
 function resize() {
   const r = stage.getBoundingClientRect();
@@ -190,12 +194,12 @@ function windAcc() { return 1.5 + Math.min(1, Math.max(0, score - WIND_AT) * 0.0
 // ---------------------------------------------------------------- head control
 function driveHead(dt) {
   let tx, ty, ta;
-  const lim = Math.max(0.5, halfVisW() - (mode === 'camera' ? 0.9 : 1.25));
+  const lim = Math.max(0.5, halfVisW() - 1.25);
   if (mode === 'camera' && state !== 'menu') {
     ctl.cx += (face.x - ctl.cx) * ease(26, dt);
     ctl.cy += (face.y - ctl.cy) * ease(26, dt);
     ctl.ca += (face.a - ctl.ca) * ease(26, dt);
-    tx = ctl.cx; ty = clamp(ctl.cy, 1, VH() * 1.3); ta = clamp(ctl.ca, -0.7, 0.7);
+    tx = ctl.cx; ty = CAM_Y + ctl.cy; ta = clamp(ctl.ca, -0.7, 0.7);
   } else {
     if (state === 'menu') {
       ctl.tx = Math.sin(clock * 0.55) * 0.55 + Math.sin(clock * 1.3) * 0.15;
@@ -399,7 +403,7 @@ function updateParts(dt) {
 // ---------------------------------------------------------------- game flow
 function resetWorld() {
   clearItems(); parts = []; texts = []; banners = [];
-  head.setTransform(V(0, TOUCH_Y), 0);
+  head.setTransform(V(0, baseY()), 0);
   head.setLinearVelocity(V(0, 0)); head.setAngularVelocity(0);
   ctl.tx = ctl.sx = ctl.lean = ctl.tilt = 0; torsoX = 0;
   zoom = 1; danger = 0; shake = 0; flash = 0; timeScale = 1;
@@ -422,8 +426,8 @@ function startRun(m) {
   camToken++;
   mode = m;
   stage.classList.toggle('cam', m === 'camera');
-  scaleLocked = false; faceWs = [];
   layoutScale();
+  photoClear();
   resetWorld();
   score = 0; lives = LIVES; runT = 0; lastRelease = -interval() + 0.7;
   unlocked = new Set(BASE); pendingType = null; windOn = false; wind = { phase: 'idle', t: 0, next: 0, dir: 1 };
@@ -435,7 +439,7 @@ function startRun(m) {
   $('bCopytext').hidden = true;
   if (m === 'camera') {
     state = 'count'; countT = 3; countShown = 0;
-    ctl.cx = face.x; ctl.cy = face.y; ctl.ca = face.a;
+    ctl.cx = face.x; ctl.cy = 0; ctl.ca = face.a; face.ny0 = null;
     $('bFacecancel').hidden = false;
     $('bRecbtn').hidden = !recSupported();
     if (rec.on) recStart();
@@ -449,7 +453,7 @@ function startRun(m) {
 }
 
 function startPlay() {
-  state = 'play'; scaleLocked = true;
+  state = 'play';
   $('bFacecancel').hidden = true;
   sfx.beep(true);
   texts.push({ s: 'Go!', x: head.getPosition().x, y: head.getPosition().y + 2, t: 0, col: SUN, size: 44 });
@@ -479,6 +483,7 @@ function showOver() {
   $('bCopytext').hidden = true;
   $('bPausebtn').hidden = true;
   $('bFacecancel').hidden = true;
+  showPhoto();
   showOverlay('over');
   if (rec.mr) setTimeout(recStop, 1500);
   setTimeout(() => { if (state === 'over') try { $('bAgain').focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 50);
@@ -487,7 +492,7 @@ function showOver() {
 function goMenu() {
   camToken++;
   if (tracker) tracker.stop();
-  recClear();
+  recClear(); photoClear();
   mode = 'touch'; stage.classList.remove('cam');
   state = 'menu';
   $('bPausebtn').hidden = true; $('bRecbtn').hidden = true; $('bFacecancel').hidden = true;
@@ -511,41 +516,96 @@ function resume() {
 }
 
 // ---------------------------------------------------------------- camera mode
-function camFit() {
-  const vw = video.videoWidth || 640, vh = video.videoHeight || 480;
-  const sc = Math.max(W / vw, H / vh);
-  return { vw, vh, sc, ox: (W - vw * sc) / 2, oy: (H - vh * sc) / 2 };
-}
 const camLive = () => mode === 'camera' && tracker && tracker.live;
 
-function median(a) { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; }
-
+// Steering uses where your face is, in face-widths from the middle of the frame,
+// so it feels the same whether you hold the phone close or far.
 function updateFace(now) {
   const lms = tracker.detect(now);
   if (!tracker.fresh) return;
-  if (!lms) { face.found = false; return; }
-  const f = camFit();
-  const P = i => [f.ox + (1 - lms[i].x) * f.vw * f.sc, f.oy + lms[i].y * f.vh * f.sc];
+  if (!lms) { face.found = false; return; }   // keep the last crop: a missed frame or two shouldn't flicker
+  const vw = video.videoWidth || 640, vh = video.videoHeight || 480;
+  const P = i => [(1 - lms[i].x) * vw, lms[i].y * vh];   // mirrored, like a selfie
   const e1 = P(33), e2 = P(263);
   let ex = e2[0] - e1[0], ey = e2[1] - e1[1];
   if (ex < 0) { ex = -ex; ey = -ey; }
-  const roll = -Math.atan2(ey, ex);
-  const F = P(10), C = P(152);
-  const ux = F[0] - C[0], uy = F[1] - C[1], fh = Math.hypot(ux, uy) || 1;
-  const top = [F[0] + ux * 0.3, F[1] + uy * 0.3];
-  const L = P(234), R = P(454), fw = Math.hypot(R[0] - L[0], R[1] - L[1]);
-  if (!scaleLocked) {
-    faceWs.push(fw); if (faceWs.length > 30) faceWs.shift();
-    S = clamp(median(faceWs) / 2.3, H / 24, H / 7);
-  }
-  const w = worldFromBase(top[0], top[1]);
+  const phi = Math.atan2(ey, ex);
+  const L = P(234), R = P(454), F = P(10), C = P(152);
+  const fw = Math.hypot(R[0] - L[0], R[1] - L[1]);
+  if (fw < 8) { face.found = false; return; }
+  const cx = (L[0] + R[0] + F[0] + C[0]) / 4, cy = (L[1] + R[1] + F[1] + C[1]) / 4;
+  face.crop = { cx, cy, fw, phi, vw, vh };
   const t = now / 1000;
+  const dt = face.found ? clamp(t - face.seen / 1000, 0, 0.2) : 0;
   if (!face.found) { fx.reset(); fy.reset(); fa.reset(); }
-  face.x = fx.filter(w[0] - Math.sin(roll) * 0.15, t);
-  face.y = fy.filter(w[1] + Math.cos(roll) * 0.15, t);
-  face.a = fa.filter(roll, t);
+  // Up and down: only quick nods move the tray; your resting height drifts back to neutral.
+  const vy = cy / fw;
+  if (face.ny0 === null || !face.found) face.ny0 = vy;
+  face.ny0 += (vy - face.ny0) * Math.min(1, dt * 0.5);
+  face.x = fx.filter((cx - vw / 2) / fw * FACE_GAIN, t);
+  face.y = fy.filter(clamp(-(vy - face.ny0) * 1.1, -0.35, 0.45), t);
+  face.a = fa.filter(-phi, t);
   face.found = true; face.seen = now;
-  void fh;
+  if (now - skin.t > 600) sampleSkin(lms, vw, vh, now);
+}
+
+// Match the character's neck and hands to the player's skin: average four cheek patches.
+function sampleSkin(lms, vw, vh, now) {
+  skin.t = now;
+  try {
+    if (!skinCtx) { const c = document.createElement('canvas'); c.width = 16; c.height = 4; skinCtx = c.getContext('2d', { willReadFrequently: true }); }
+    const sz = clamp(Math.abs(lms[454].x - lms[234].x) * vw * 0.09, 4, Math.min(vw, vh) / 4);
+    [50, 280, 205, 425].forEach((i, j) => {
+      const sx = clamp(lms[i].x * vw - sz / 2, 0, vw - sz), sy = clamp(lms[i].y * vh - sz / 2, 0, vh - sz);
+      skinCtx.drawImage(video, sx, sy, sz, sz, j * 4, 0, 4, 4);
+    });
+    const d = skinCtx.getImageData(0, 0, 16, 4).data;
+    let r = 0, g = 0, b = 0;
+    for (let k = 0; k < d.length; k += 4) { r += d[k]; g += d[k + 1]; b += d[k + 2]; }
+    const m = d.length / 4, a = skin.got ? 0.3 : 1;
+    skin.r += (r / m - skin.r) * a; skin.g += (g / m - skin.g) * a; skin.b += (b / m - skin.b) * a;
+    skin.css = 'rgb(' + Math.round(skin.r) + ',' + Math.round(skin.g) + ',' + Math.round(skin.b) + ')';
+    skin.got = true;
+  } catch (e) { skin.t = now + 1e9; }   // pixels unreadable here: keep the default tone
+}
+
+// A snapshot of you and your stack as it topples, framed like an instant photo.
+function takePhoto() {
+  const p = photo = { url: null };
+  try {
+    const hp = head.getPosition();
+    const hx = toScreen(hp.x, hp.y)[0];
+    const top = toScreen(0, Math.max(stackTop, hp.y) + 1.8)[1];
+    const bot = toScreen(0, hp.y - HEAD_C - HEAD_RY - 1.1)[1];
+    let h = clamp(bot - top, 4.5 * S * zoom, H);
+    const w = Math.min(W, Math.max(h * 0.8, 5.5 * S * zoom));
+    h = Math.min(h, w * 1.35);
+    const x = clamp(hx - w / 2, 0, W - w), y = clamp(bot - h, 0, H - h);
+    const band = Math.round(clamp(w * 0.15, 30, 60));
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * DPR); c.height = Math.round((h + band) * DPR);
+    const g = c.getContext('2d');
+    g.drawImage(cvs, x * DPR, y * DPR, w * DPR, h * DPR, 0, 0, w * DPR, h * DPR);
+    g.scale(DPR, DPR);
+    g.fillStyle = CREAM; g.fillRect(0, h, w, band);
+    g.fillStyle = INK; g.fillRect(0, h - 1.5, w, 3);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '700 ' + Math.round(band * 0.44) + 'px Fredoka, sans-serif';
+    g.fillText(score + ' balanced · Tippy Tower', w / 2, h + band / 2 + 1);
+    c.toBlob(b => { if (photo !== p || !b) return; p.url = URL.createObjectURL(b); showPhoto(); }, 'image/jpeg', 0.9);
+  } catch (e) { /* no photo this time */ }
+}
+function showPhoto() {
+  if (!photo || !photo.url || state !== 'over') return;
+  const im = $('bPhoto'), a = $('bSavephoto');
+  im.src = photo.url; im.hidden = false;
+  a.href = photo.url; a.download = 'tippy-balance-' + score + '.jpg'; a.hidden = false;
+}
+function photoClear() {
+  if (photo && photo.url) URL.revokeObjectURL(photo.url);
+  photo = null;
+  const im = $('bPhoto'), a = $('bSavephoto');
+  im.hidden = true; im.removeAttribute('src'); a.hidden = true; a.removeAttribute('href');
 }
 
 function camErrorText(e) {
@@ -586,7 +646,7 @@ async function startCamera() {
     }
   }
   if (token !== camToken) { tracker.stop(); return; }
-  face.found = false; face.seen = -1e9;
+  face.found = false; face.seen = -1e9; face.crop = null;
   startRun('camera');
 }
 
@@ -637,6 +697,7 @@ function update(dt, now) {
   }
   if (state === 'ending') {
     endT += dt;
+    if (mode === 'camera' && !photo && endT > 0.3) takePhoto();
     if (endT > 1.1) showOver();
   }
   if (state === 'menu' && attractReset >= 0) { attractReset -= dt; if (attractReset < 0) buildAttract(); }
@@ -695,21 +756,24 @@ function drawFloor() {
   for (let x = (W % 60) / 2; x < W; x += 60) { ctx.beginPath(); ctx.moveTo(x, y0 + FL * 0.25); ctx.lineTo(x - 14, H); ctx.stroke(); }
 }
 
-function drawCamera() {
-  const f = camFit();
-  const draw = () => {
-    ctx.save(); ctx.translate(f.ox + f.vw * f.sc, f.oy); ctx.scale(-1, 1);
-    ctx.drawImage(video, 0, 0, f.vw * f.sc, f.vh * f.sc); ctx.restore();
-  };
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  ctx.fillStyle = INK; ctx.fillRect(0, 0, W, H);
-  if (zoom < 0.995) { draw(); ctx.fillStyle = 'rgba(42,20,51,.7)'; ctx.fillRect(0, 0, W, H); }
-  ctx.setTransform(DPR * zoom, 0, 0, DPR * zoom, DPR * W / 2 * (1 - zoom), DPR * ZY() * (1 - zoom));
-  draw();
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  const g = ctx.createLinearGradient(0, 0, 0, H * 0.22);
-  g.addColorStop(0, 'rgba(42,20,51,.45)'); g.addColorStop(1, 'rgba(42,20,51,0)');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H * 0.22);
+// Shown while the camera can't see you: what it sees, and where to put your face.
+function drawCamPreview(u, text) {
+  ctx.fillStyle = 'rgba(42,20,51,.55)'; ctx.fillRect(0, 0, W, H);
+  const vw = video.videoWidth, vh = video.videoHeight;
+  let ty = H * 0.5;
+  if (vw && vh) {
+    const sc = Math.min(Math.min(W * 0.62, 300) / vw, H * 0.38 / vh);
+    const w = vw * sc, h = vh * sc, x = (W - w) / 2, y = H * 0.42 - h / 2, r = 18 * u;
+    ctx.save(); rr(ctx, x, y, w, h, r); ctx.clip();
+    ctx.translate(x + w, y); ctx.scale(-sc, sc); ctx.drawImage(video, 0, 0, vw, vh);
+    ctx.restore();
+    const gr = Math.min(w, h);
+    ctx.save(); ctx.setLineDash([8, 7]); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)';
+    ctx.beginPath(); ctx.ellipse(W / 2, y + h * 0.46, gr * 0.24, gr * 0.31, 0, 0, 6.29); ctx.stroke(); ctx.restore();
+    rr(ctx, x, y, w, h, r); ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.stroke();
+    ty = y + h + 34 * u;
+  }
+  msgBand(text, u, ty);
 }
 
 function worldTransform(shx, shy) {
@@ -725,6 +789,8 @@ function lookTarget() {
 
 function drawCharacter(t) {
   const p = head.getPosition(), a = head.getAngle();
+  const camHead = mode === 'camera' && face.crop && camLive() && t * 1000 - face.seen < 350;
+  const sk = mode === 'camera' && skin.got ? skin.css : SKIN;
   ctx.save();
   ctx.translate(bx(torsoX), by(0)); ctx.scale(S, S);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = INK;
@@ -737,13 +803,13 @@ function drawCharacter(t) {
     ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo(mx, my, ex, ey);
     ctx.lineWidth = 0.42; ctx.strokeStyle = INK; ctx.stroke();
     ctx.lineWidth = 0.28; ctx.strokeStyle = PINK; ctx.stroke();
-    ctx.beginPath(); ctx.arc(ex, ey, 0.18, 0, 6.29); ctx.fillStyle = SKIN; ctx.fill(); ctx.lineWidth = 0.07; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.beginPath(); ctx.arc(ex, ey, 0.18, 0, 6.29); ctx.fillStyle = sk; ctx.fill(); ctx.lineWidth = 0.07; ctx.strokeStyle = INK; ctx.stroke();
   }
   // neck to the (rotated) head
   const nx = p.x + 2.2 * Math.sin(a) - torsoX, ny = -(p.y - 2.2 * Math.cos(a));
   ctx.beginPath(); ctx.moveTo(0, -1.6); ctx.lineTo(nx, ny);
   ctx.lineWidth = 0.66; ctx.strokeStyle = INK; ctx.stroke();
-  ctx.lineWidth = 0.52; ctx.strokeStyle = SKIN; ctx.stroke();
+  ctx.lineWidth = 0.52; ctx.strokeStyle = sk; ctx.stroke();
   // torso
   ctx.beginPath();
   ctx.moveTo(-1.08, 0.05); ctx.lineTo(-1.08, -1.35); ctx.quadraticCurveTo(-1.08, -1.78, -0.62, -1.8);
@@ -760,8 +826,9 @@ function drawCharacter(t) {
   ctx.save();
   ctx.translate(bx(p.x), by(p.y)); ctx.rotate(-a); ctx.scale(S, S);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 0.07;
-  for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * 1.07, 1.35, 0.24, 0, 6.29); ctx.fillStyle = SKIN; ctx.fill(); ctx.stroke(); }
-  ctx.beginPath(); ctx.arc(0, 1.22, 1.1, 0, 6.29); ctx.fillStyle = SKIN; ctx.fill(); ctx.stroke();
+  if (camHead) { drawCamHead(t, sk); drawTrayLocal(); ctx.restore(); return; }
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * 1.07, 1.35, 0.24, 0, 6.29); ctx.fillStyle = sk; ctx.fill(); ctx.stroke(); }
+  ctx.beginPath(); ctx.arc(0, 1.22, 1.1, 0, 6.29); ctx.fillStyle = sk; ctx.fill(); ctx.stroke();
   // hair
   ctx.beginPath(); ctx.arc(0, 1.22, 1.1, Math.PI + 0.42, -0.42);
   const ex0 = Math.cos(-0.42) * 1.1, ey0 = 1.22 + Math.sin(-0.42) * 1.1;
@@ -843,14 +910,45 @@ function drawTrayLocal() {
   ctx.fillStyle = CREAM; ctx.fillRect(-0.12, 0.1, 0.24, 0.06);
 }
 
-function drawTrayOnly() {
-  const p = head.getPosition(), a = head.getAngle();
+// Your face, cut from the camera frame and set into the character's head (head-local units).
+function drawCamHead(t, sk) {
+  const c = face.crop;
+  const oval = () => { ctx.beginPath(); ctx.ellipse(0, HEAD_C, HEAD_RX, HEAD_RY, 0, 0, 6.29); };
+  oval(); ctx.fillStyle = sk; ctx.fill();
+  ctx.save(); oval(); ctx.clip();
   ctx.save();
-  ctx.translate(bx(p.x), by(p.y)); ctx.rotate(-a); ctx.scale(S, S);
-  ctx.fillStyle = 'rgba(0,0,0,.22)';
-  ctx.beginPath(); ctx.ellipse(0, 0.3, 0.95, 0.12, 0, 0, 6.29); ctx.fill();
-  drawTrayLocal();
+  // face centre -> (0, FACE_Y), face upright, face width -> FACE_W; the head itself already leans with your roll
+  const k = FACE_W / c.fw;
+  ctx.translate(0, FACE_Y); ctx.scale(k, k); ctx.rotate(-c.phi); ctx.translate(-c.cx, -c.cy);
+  ctx.translate(c.vw, 0); ctx.scale(-1, 1);
+  ctx.drawImage(video, 0, 0, c.vw, c.vh);
   ctx.restore();
+  // soft inner rim so the photo sits in the cartoon outline
+  ctx.save(); ctx.translate(0, HEAD_C); ctx.scale(1, HEAD_RY / HEAD_RX);
+  const g = ctx.createRadialGradient(0, 0, HEAD_RX * 0.6, 0, 0, HEAD_RX);
+  g.addColorStop(0, 'rgba(42,20,51,0)'); g.addColorStop(1, 'rgba(42,20,51,.3)');
+  ctx.fillStyle = g; ctx.fillRect(-HEAD_RX, -HEAD_RX, HEAD_RX * 2, HEAD_RX * 2);
+  ctx.restore();
+  if (mood.kind === 'ouch' && mood.t > 0) {   // red flush right after a drop
+    ctx.globalAlpha = Math.min(1, mood.t / 0.9) * 0.38; ctx.fillStyle = PINK;
+    ctx.fillRect(-HEAD_RX, HEAD_C - HEAD_RY, HEAD_RX * 2, HEAD_RY * 2); ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+  oval(); ctx.lineWidth = 0.09; ctx.strokeStyle = INK; ctx.stroke();
+  if (mood.kind === 'ouch') {   // dizzy stars
+    for (let i = 0; i < 3; i++) {
+      const an = t * 5 + i * 2.094;
+      ctx.save(); ctx.translate(Math.cos(an) * 1.2, 0.62 + Math.sin(an) * 0.26); ctx.rotate(t * 4);
+      ctx.fillStyle = SUN; star(0.2); ctx.lineWidth = 0.05; ctx.strokeStyle = INK; ctx.stroke(); ctx.restore();
+    }
+  }
+  if (danger > 0.38) {   // sweat drop while the stack wobbles
+    const q = (t * 1.6) % 1, sx = HEAD_RX + 0.06, sy = 0.8 + q * 0.5;
+    ctx.globalAlpha = 1 - q;
+    ctx.beginPath(); ctx.moveTo(sx, sy - 0.18); ctx.quadraticCurveTo(sx + 0.13, sy, sx, sy + 0.07); ctx.quadraticCurveTo(sx - 0.13, sy, sx, sy - 0.18);
+    ctx.fillStyle = '#8FD8FF'; ctx.fill(); ctx.lineWidth = 0.045; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
 }
 
 function drawItem(it, x, y, a, t, alpha) {
@@ -859,7 +957,7 @@ function drawItem(it, x, y, a, t, alpha) {
   ctx.save();
   if (alpha !== undefined) ctx.globalAlpha = alpha;
   ctx.translate(bx(x), by(y)); ctx.rotate(-a); ctx.scale(S * (1 + k), S * (1 - k));
-  ctx.lineWidth = mode === 'camera' ? 0.075 : 0.065; ctx.strokeStyle = INK; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.lineWidth = 0.065; ctx.strokeStyle = INK; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   d.draw(ctx, it, t);
   ctx.restore();
 }
@@ -879,13 +977,12 @@ function drawHover(t) {
   const h = hover, d = h.def;
   const y = hoverY() + Math.sin(t * 7) * 0.05;
   const hitY = castDown(h.x, y - d.hh - 0.05);
-  const cam = mode === 'camera';
   ctx.save();
   ctx.setLineDash([0.18 * S, 0.14 * S]); ctx.lineDashOffset = -t * 40;
-  ctx.lineWidth = Math.max(2, 0.05 * S); ctx.strokeStyle = cam ? 'rgba(255,255,255,.85)' : 'rgba(42,20,51,.45)';
+  ctx.lineWidth = Math.max(2, 0.05 * S); ctx.strokeStyle = 'rgba(42,20,51,.45)';
   ctx.beginPath(); ctx.moveTo(bx(h.x), by(y - d.hh - 0.1)); ctx.lineTo(bx(h.x), by(hitY + 0.05)); ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = cam ? 'rgba(255,255,255,.5)' : 'rgba(42,20,51,.22)';
+  ctx.fillStyle = 'rgba(42,20,51,.22)';
   ctx.beginPath(); ctx.ellipse(bx(h.x), by(hitY), d.hw * S * 0.9, 0.09 * S, 0, 0, 6.29); ctx.fill();
   ctx.restore();
   const pop = Math.min(1, h.t / 0.18);
@@ -969,12 +1066,14 @@ function drawHUD(t) {
   if (state === 'menu') return;
   const showScore = state !== 'over';
   // watermark + score
-  ctx.font = '700 ' + Math.round(13 * u + 2) + 'px Fredoka, sans-serif';
-  const lightTxt = mode === 'camera' || themeNow().night;
-  ctx.fillStyle = lightTxt ? 'rgba(255,255,255,.85)' : 'rgba(42,20,51,.55)';
-  ctx.fillText(mode === 'tilt' ? 'BALANCE · TILT' : 'BALANCE', W / 2, top + 22);
+  const lightTxt = themeNow().night;
+  if (FL > 24) {
+    ctx.save(); ctx.textBaseline = 'middle'; ctx.globalAlpha = 0.85;
+    outlined('TIPPY TOWER · ' + (mode === 'tilt' ? 'BALANCE · TILT' : mode === 'camera' ? 'HEAD CAM' : 'BALANCE'), W / 2, H - FL * 0.45, Math.round(Math.min(FL * 0.3, 11 * u + 4)), CREAM, 3);
+    ctx.restore();
+  }
   const ss = Math.round(64 * u + 10) * (1 + scorePop * 0.25);
-  if (showScore) outlined(String(score), W / 2, top + 26 + ss * 0.92, ss, mode === 'camera' ? '#fff' : CREAM);
+  if (showScore) outlined(String(score), W / 2, top + 26 + ss * 0.92, ss, CREAM);
   ctx.font = '600 ' + Math.round(12 * u + 3) + 'px Fredoka, sans-serif';
   ctx.fillStyle = lightTxt ? '#fff' : INK;
   if (showScore) ctx.fillText(best > 0 ? 'best ' + Math.max(best, score) : 'balanced', W / 2, top + 26 + ss * 0.92 + 18 * u + 4);
@@ -1028,10 +1127,13 @@ function drawHUD(t) {
     ctx.textBaseline = 'alphabetic';
   }
   // countdown / face messages
-  if (state === 'count') {
-    if (faceHold) msgBand(face.seen < 0 ? 'Show your face to the camera' : "Can't see you. Face the camera", u);
-    else { const c = Math.max(1, Math.ceil(countT)); const k = countT % 1; outlined(String(c), W / 2, H * 0.5, Math.round((90 + 40 * k) * u), SUN); msgBand('Leave room above your head', u, H * 0.62); }
-  } else if (state === 'play' && faceHold) msgBand("Can't see you. Face the camera", u);
+  if (faceHold && (state === 'count' || state === 'play')) {
+    drawCamPreview(u, face.seen < 0 ? 'Put your face in the oval' : "Can't see you. Face the camera");
+  } else if (state === 'count') {
+    const c = Math.max(1, Math.ceil(countT)), k = countT % 1;
+    outlined(String(c), W / 2, toScreen(0, CAM_Y + 3.6)[1], Math.round((90 + 40 * k) * u), SUN);
+    msgBand('Move your head to steer', u, toScreen(0, CAM_Y + 1.7)[1]);
+  }
 }
 
 function msgBand(text, u, y) {
@@ -1046,17 +1148,13 @@ function msgBand(text, u, y) {
 function render(now) {
   const t = now / 1000;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  const cam = camLive();
-  if (cam) drawCamera();
-  else {
-    if (!backdrop || backdrop.width !== cvs.width || backdrop.height !== cvs.height || backdropTheme !== themeNow().id) buildBackdrop();
-    ctx.drawImage(backdrop, 0, 0, W, H);
-  }
+  if (!backdrop || backdrop.width !== cvs.width || backdrop.height !== cvs.height || backdropTheme !== themeNow().id) buildBackdrop();
+  ctx.drawImage(backdrop, 0, 0, W, H);
   const shx = shake > 0 ? rnd(-1, 1) * shake * 10 : 0, shy = shake > 0 ? rnd(-1, 1) * shake * 10 : 0;
   if (!head) return;
   worldTransform(shx, shy);
-  if (mode === 'camera') drawTrayOnly(); else drawCharacter(t);
-  if (!cam && mode !== 'camera') { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); drawFloor(); worldTransform(shx, shy); }
+  drawCharacter(t);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); drawFloor(); worldTransform(shx, shy);
   if (hover && (state === 'play')) drawHover(t);
   for (const it of items) { const p = it.body.getPosition(); drawItem(it, p.x, p.y, it.body.getAngle(), t); }
   drawParts();
@@ -1216,5 +1314,5 @@ HB.refreshTheme = function () { backdrop = null; };
 // Step the game by hand (automated tests: a hidden browser tab barely runs rAF).
 HB.tick = function (n, each) { for (let i = 0; i < n; i++) { if (each) each(); tick(last + 1000 / 60); } };
 // Read-only peek at the run, handy for testing from the console.
-HB.peek = () => ({ W, H, DPR, FL, state, mode, headX: head ? +head.getPosition().x.toFixed(2) : 0, hoverX: hover ? +hover.x.toFixed(2) : null, fallX: (items.find(i => !i.landed && !i.dead) || {body:null}).body ? +items.find(i => !i.landed && !i.dead).body.getPosition().x.toFixed(2) : null, S: +S.toFixed(1), score, lives, items: items.length, hover: hover && hover.type, stackTop: +stackTop.toFixed(2), stackMax, zoom: +zoom.toFixed(2), danger: +danger.toFixed(2), unlocked: [...unlocked], best, faceHold });
+HB.peek = () => ({ W, H, DPR, FL, state, mode, headX: head ? +head.getPosition().x.toFixed(2) : 0, hoverX: hover ? +hover.x.toFixed(2) : null, fallX: (items.find(i => !i.landed && !i.dead) || {body:null}).body ? +items.find(i => !i.landed && !i.dead).body.getPosition().x.toFixed(2) : null, S: +S.toFixed(1), score, lives, items: items.length, hover: hover && hover.type, stackTop: +stackTop.toFixed(2), stackMax, zoom: +zoom.toFixed(2), danger: +danger.toFixed(2), unlocked: [...unlocked], best, faceHold, camHead: !!face.crop, skin: skin.got ? skin.css : null, photo: !!(photo && photo.url) });
 }
