@@ -37,6 +37,7 @@ h1 span{display:inline-block;animation:wob 2.4s ease-in-out infinite;animation-d
 .btn:disabled{opacity:.6}
 .row{display:flex;gap:12px;width:100%}
 a.btn{color:var(--ink);text-decoration:none}
+#ver{position:absolute;right:12px;bottom:calc(env(safe-area-inset-bottom) + 6px);font-size:12px;font-weight:600;opacity:.5;pointer-events:none}
 .row .btn{flex:1 1 0}
 .best{font-size:17px;font-weight:600}
 .best b{font-weight:700}
@@ -158,6 +159,7 @@ a.btn{color:var(--ink);text-decoration:none}
       <button id="muteBtn2" class="btn sm" aria-pressed="false">Sound on</button>
     </div>
     <div class="best out">Tower <b id="menuBest">0.0 m</b> · Balance <b id="menuBBest">0</b></div>
+    <div id="ver" aria-hidden="true">v2.3</div>
   </div>
 </section>
 
@@ -262,14 +264,14 @@ a.btn{color:var(--ink);text-decoration:none}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/planck-js/1.4.2/planck.min.js"></script>
-<script src="js/data.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/render.js"></script>
-<script src="js/tilt.js"></script>
-<script src="js/balance-audio.js"></script>
-<script src="js/items.js"></script>
-<script src="js/tracking.js"></script>
-<script src="js/balance.js"></script>
-<script src="js/game.js"></script>
+<script src="js/data.js?v=2.3"></script>
+<script src="js/audio.js?v=2.3"></script>
+<script src="js/render.js?v=2.3"></script>
+<script src="js/tilt.js?v=2.3"></script>
+<script src="js/balance-audio.js?v=2.3"></script>
+<script src="js/items.js?v=2.3"></script>
+<script src="js/tracking.js?v=2.3"></script>
+<script src="js/balance.js?v=2.3"></script>
+<script src="js/game.js?v=2.3"></script>
 </body>
 </html>
